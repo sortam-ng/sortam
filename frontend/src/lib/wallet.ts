@@ -1,12 +1,13 @@
 /**
- * Stellar wallet integration — Freighter + fallback instructions
+ * Stellar wallet integration — Freighter v6
+ * Docs: https://docs.freighter.app
  */
 
 import {
   isConnected,
-  getAddress,
+  getPublicKey,
   signTransaction,
-  getNetwork,
+  requestAccess,
 } from '@stellar/freighter-api';
 import {
   Contract,
@@ -19,7 +20,9 @@ import {
   scValToNative,
 } from '@stellar/stellar-sdk';
 
-const SOROBAN_RPC = process.env.NEXT_PUBLIC_SOROBAN_RPC_URL ?? 'https://soroban-testnet.stellar.org';
+const SOROBAN_RPC =
+  process.env.NEXT_PUBLIC_SOROBAN_RPC_URL ??
+  'https://soroban-testnet.stellar.org';
 const CONTRACT_ID = process.env.NEXT_PUBLIC_CONTRACT_ID ?? '';
 const STELLAR_NETWORK = process.env.NEXT_PUBLIC_STELLAR_NETWORK ?? 'testnet';
 
@@ -32,8 +35,8 @@ const server = new SorobanRpc.Server(SOROBAN_RPC);
 
 export async function checkFreighterInstalled(): Promise<boolean> {
   try {
-    const connected = await isConnected();
-    return connected.isConnected;
+    const result = await isConnected();
+    return result.isConnected;
   } catch {
     return false;
   }
@@ -42,18 +45,25 @@ export async function checkFreighterInstalled(): Promise<boolean> {
 export async function connectWallet(): Promise<string> {
   const installed = await checkFreighterInstalled();
   if (!installed) {
-    throw new Error('Freighter wallet not installed. Visit https://freighter.app');
+    throw new Error(
+      'Freighter wallet not installed. Visit https://freighter.app'
+    );
   }
-  const addressResult = await getAddress();
-  if (addressResult.error) {
-    throw new Error(addressResult.error);
-  }
-  return addressResult.address;
+  // requestAccess prompts the user to grant access
+  const accessResult = await requestAccess();
+  if (accessResult.error) throw new Error(accessResult.error);
+
+  const pubKeyResult = await getPublicKey();
+  if (pubKeyResult.error) throw new Error(pubKeyResult.error);
+
+  return pubKeyResult.address;
 }
 
 export async function getWalletAddress(): Promise<string | null> {
   try {
-    const result = await getAddress();
+    const connected = await isConnected();
+    if (!connected.isConnected) return null;
+    const result = await getPublicKey();
     return result.error ? null : result.address;
   } catch {
     return null;
@@ -83,7 +93,6 @@ export async function getUsdcBalance(
     if (SorobanRpc.Api.isSimulationError(sim)) return 0;
 
     const raw = scValToNative(sim.result!.retval) as bigint;
-    // USDC has 7 decimal places on Stellar
     return Number(raw) / 10_000_000;
   } catch {
     return 0;
@@ -95,21 +104,24 @@ export async function getUsdcBalance(
 export interface InitiatePaymentParams {
   paymentId: string;
   walletAddress: string;
-  usdcAmount: number;      // human readable, e.g. 0.65
+  usdcAmount: number;
   billType: string;
   billRef: string;
-  billAmountNgn: number;   // NGN kobo (multiply by 100)
+  billAmountNgn: number;
 }
 
 export async function initiatePayment(
   params: InitiatePaymentParams
 ): Promise<string> {
   const {
-    paymentId, walletAddress, usdcAmount,
-    billType, billRef, billAmountNgn,
+    paymentId,
+    walletAddress,
+    usdcAmount,
+    billType,
+    billRef,
+    billAmountNgn,
   } = params;
 
-  // Convert to stroops (7 decimal places)
   const usdcStroops = BigInt(Math.round(usdcAmount * 10_000_000));
   const ngnKobo = BigInt(Math.round(billAmountNgn * 100));
 
@@ -134,7 +146,6 @@ export async function initiatePayment(
     .setTimeout(30)
     .build();
 
-  // Simulate to get fee
   const sim = await server.simulateTransaction(tx);
   if (SorobanRpc.Api.isSimulationError(sim)) {
     throw new Error(`Simulation failed: ${sim.error}`);
@@ -143,7 +154,7 @@ export async function initiatePayment(
   const prepared = SorobanRpc.assembleTransaction(tx, sim).build();
   const xdrToSign = prepared.toXDR();
 
-  // Sign with Freighter
+  // Sign with Freighter v6 — signTransaction takes xdr + options
   const signed = await signTransaction(xdrToSign, {
     networkPassphrase,
     address: walletAddress,
@@ -151,13 +162,14 @@ export async function initiatePayment(
 
   if (signed.error) throw new Error(signed.error);
 
-  // Submit
   const { TransactionBuilder: TB } = await import('@stellar/stellar-sdk');
   const signedTx = TB.fromXDR(signed.signedTxXdr, networkPassphrase);
   const result = await server.sendTransaction(signedTx as any);
 
   if (result.status === 'ERROR') {
-    throw new Error(`Transaction failed: ${JSON.stringify(result.errorResult)}`);
+    throw new Error(
+      `Transaction failed: ${JSON.stringify(result.errorResult)}`
+    );
   }
 
   return result.hash;
