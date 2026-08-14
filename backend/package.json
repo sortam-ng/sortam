@@ -2,6 +2,7 @@
   "name": "@SORTAM/backend",
   "version": "1.0.0",
   "description": "SORTAM backend API — VTPass bill fulfilment + Daya USDC/NGN off-ramp",
+  "type": "commonjs",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
