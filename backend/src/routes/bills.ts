@@ -5,7 +5,7 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { v4 as uuidv4 } from 'uuid';
-import { fulfillBill, getDataPlans, verifyMeter, verifySmartCard } from '../services/vtpass';
+import { fulfillBill, getDataPlans, verifyMeter, verifySmartCard } from '../services/flutterwave';
 import { ngnToUsdc, usdcToNgn } from '../services/daya';
 import { releasePayment } from '../services/stellar';
 
@@ -94,13 +94,13 @@ billsRouter.post('/fulfill', async (req: Request, res: Response) => {
   const { paymentId, bill } = parsed.data;
 
   try {
-    // 1. Fulfill via VTPass
-    const vtpassResult = await fulfillBill(bill as any);
+    // 1. Fulfill via Flutterwave
+    const flwResult = await fulfillBill(bill as any);
 
-    if (vtpassResult.code !== '000') {
+    if (flwResult.status !== 'success') {
       return res.status(502).json({
         error: 'Bill fulfilment failed',
-        details: vtpassResult.response_description,
+        details: flwResult.message,
         // Do NOT release payment — will be refunded at expiry
       });
     }
@@ -111,7 +111,7 @@ billsRouter.post('/fulfill', async (req: Request, res: Response) => {
     return res.json({
       success: true,
       paymentId,
-      vtpassTransactionId: vtpassResult.transaction.transactionId,
+      flwRef: flwResult.data.flw_ref,
       stellarTxHash: txHash,
       message: 'Bill paid successfully',
     });

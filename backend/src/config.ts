@@ -20,11 +20,10 @@ export const config = {
     usdcTokenAddress: process.env.USDC_TOKEN_ADDRESS ?? '',
   },
 
-  vtpass: {
-    apiKey: process.env.VTPASS_API_KEY ?? '',
-    publicKey: process.env.VTPASS_PUBLIC_KEY ?? '',
-    secretKey: process.env.VTPASS_SECRET_KEY ?? '',
-    baseUrl: process.env.VTPASS_BASE_URL ?? 'https://sandbox.vtpass.com/api',
+  flutterwave: {
+    secretKey: process.env.FLW_SECRET_KEY ?? '',
+    publicKey: process.env.FLW_PUBLIC_KEY ?? '',
+    baseUrl: process.env.FLW_BASE_URL ?? 'https://api.flutterwave.com/v3',
   },
 
   daya: {
